@@ -1,0 +1,70 @@
+name: Build XTREME Remote APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Extract project ZIP if needed
+        run: |
+          if [ -z "$(find . -maxdepth 3 -name 'settings.gradle' -print -quit)" ]; then
+            if [ -f "XtremeRemote_AppOnly.zip" ]; then
+              unzip -o "XtremeRemote_AppOnly.zip" -d .
+            elif [ -f "XtremeRemote_APK_Project.zip" ]; then
+              unzip -o "XtremeRemote_APK_Project.zip" -d .
+            else
+              FIRST_ZIP="$(find . -maxdepth 2 -name '*.zip' -print -quit)"
+              if [ -n "$FIRST_ZIP" ]; then
+                unzip -o "$FIRST_ZIP" -d .
+              fi
+            fi
+          fi
+          ls -la
+
+      - name: Configure Android SDK (API 34)
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Setup Gradle 8.5
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.5'
+
+      - name: Build Debug APK
+        run: |
+          SETTINGS_FILE="$(find . -maxdepth 3 -name 'settings.gradle' -print -quit)"
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: settings.gradle not found!"
+            exit 1
+          fi
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+          echo "Building Android project in: $PROJECT_DIR"
+          cd "$PROJECT_DIR"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: XTREME-Remote-Debug-APK
+          path: "**/app/build/outputs/apk/debug/app-debug.apk"
+          if-no-files-found: error
+          retention-days: 30
